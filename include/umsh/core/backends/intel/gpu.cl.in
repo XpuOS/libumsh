@@ -1,0 +1,204 @@
+/*
+ * intel_ext.cl.in
+ * Template for Intel LSC Extensions
+ */
+
+#ifdef __UMSH_GPU_INTEL
+
+#ifndef INTEL_EXT_H
+#define INTEL_EXT_H
+
+#if defined(cl_khr_fp64)
+#pragma OPENCL EXTENSION cl_khr_fp64 : enable
+#endif
+
+#if defined(cl_khr_fp16)
+#pragma OPENCL EXTENSION cl_khr_fp16 : enable
+#endif
+
+// ------------------------------------------------------------
+// 1. Manually Declare Intel LSC Builtins
+//    (Required because standard headers might miss non-64bit variants)
+// ------------------------------------------------------------
+
+// Enums for LSC
+typedef enum {
+    LSC_LDCC_DEFAULT = 0,
+    LSC_LDCC_L1UC_L3UC = 1, // Uncached
+    LSC_LDCC_L1UC_L3C  = 2,
+    LSC_LDCC_L1C_L3UC  = 3,
+    LSC_LDCC_L1C_L3C   = 4,
+    LSC_LDCC_L1S_L3UC  = 5,
+    LSC_LDCC_L1S_L3C   = 6,
+    LSC_LDCC_L1I_L3C   = 7
+} LSC_LDCC;
+
+typedef enum {
+    LSC_STCC_DEFAULT = 0,
+    LSC_STCC_L1UC_L3UC = 1, // Uncached
+    LSC_STCC_L1UC_L3WB = 2,
+    LSC_STCC_L1WT_L3UC = 3,
+    LSC_STCC_L1WT_L3WB = 4,
+    LSC_STCC_L1S_L3UC  = 5,
+    LSC_STCC_L1S_L3WB  = 6,
+    LSC_STCC_L1WB_L3WB = 7
+} LSC_STCC;
+
+typedef enum {
+    LSC_FS_THREAD_GROUP = 0,
+    LSC_FS_LOCAL = 1,
+    LSC_FS_TILE = 2,
+    LSC_FS_GPU = 3,
+    LSC_FS_GPUS = 4,
+    LSC_FS_SYSTEM_RELEASE = 5,
+    LSC_FS_SYSTEM_ACQUIRE = 6
+} LSC_FENCE_SCOPE;
+
+typedef enum {
+    LSC_FT_NONE = 0,
+    LSC_FT_EVICT = 1,
+    LSC_FT_INVALIDATE = 2,
+    LSC_FT_DISCARD = 3,
+    LSC_FT_CLEAN = 4,
+    LSC_FT_FLUSHL3 = 5
+} LSC_FENCE_OP;
+
+// --- Load/Store Prototypes ---
+
+// 64-bit
+ulong __builtin_IB_lsc_load_global_ulong(const __global ulong *base, int immElemOff, int cacheOpt);
+void  __builtin_IB_lsc_store_global_ulong(__global ulong *base, int immElemOff, ulong val, int cacheOpt);
+
+// 32-bit
+uint __builtin_IB_lsc_load_global_uint(const __global uint *base, int immElemOff, int cacheOpt);
+void __builtin_IB_lsc_store_global_uint(__global uint *base, int immElemOff, uint val, int cacheOpt);
+
+// 16-bit
+ushort __builtin_IB_lsc_load_global_ushort(const __global ushort *base, int immElemOff, int cacheOpt);
+void   __builtin_IB_lsc_store_global_ushort(__global ushort *base, int immElemOff, ushort val, int cacheOpt);
+
+// 8-bit
+uchar __builtin_IB_lsc_load_global_uchar(const __global uchar *base, int immElemOff, int cacheOpt);
+void  __builtin_IB_lsc_store_global_uchar(__global uchar *base, int immElemOff, uchar val, int cacheOpt);
+
+// Fence
+void __builtin_IB_lsc_fence_global_untyped(int scope, int flush_type);
+void __builtin_IB_lsc_fence_evict_to_memory();
+
+
+// ------------------------------------------------------------
+// 2. High Level Enums
+// ------------------------------------------------------------
+typedef enum {
+    SCOPE_NONE = 0,
+    SCOPE_THREAD = 1,
+    SCOPE_BLOCK  = 2,
+    SCOPE_KERNEL = 3
+} Scope;
+
+typedef enum {
+    ACCESS_ALONE = 0,
+    ACCESS_FLUSH = 1,
+    ACCESS_BYPASS = 2,
+} AccessMode;
+
+// ------------------------------------------------------------
+// 3. Flush Logic
+// ------------------------------------------------------------
+inline void _intel_raw_flush(bool is_inval_before_read) {
+    #if defined(ARCH_INTEL_ARL) || defined(ARCH_INTEL_MTL) || \
+        defined(ARCH_INTEL_LNL)
+        if (is_inval_before_read) {
+            __builtin_IB_lsc_fence_global_untyped(LSC_FS_TILE,
+                                                  LSC_FT_INVALIDATE);
+        } else {
+            #if defined(ARCH_INTEL_ARL) || defined(ARCH_INTEL_MTL)
+                __builtin_IB_lsc_fence_global_untyped(LSC_FS_TILE,
+                                                      LSC_FT_EVICT);
+                __builtin_IB_lsc_fence_global_untyped(LSC_FS_TILE,
+                                                      LSC_FT_FLUSHL3);
+            #else
+                __builtin_IB_lsc_fence_evict_to_memory();
+            #endif
+        }
+    #else
+        // No-op or unknown
+    #endif
+}
+
+inline void intel_flush_scope(Scope scope, volatile __global int* global_sync_ptr, long total_threads, bool is_inval_before_read) {
+    if (scope == SCOPE_NONE) return;
+    
+    if (scope == SCOPE_THREAD) {
+        _intel_raw_flush(is_inval_before_read);
+    } 
+    else if (scope == SCOPE_BLOCK) {
+        if (!is_inval_before_read) barrier(CLK_GLOBAL_MEM_FENCE);
+        if (get_local_id(0) == 0) _intel_raw_flush(is_inval_before_read);
+        if (is_inval_before_read) barrier(CLK_GLOBAL_MEM_FENCE);
+    } 
+    else if (scope == SCOPE_KERNEL) {
+        if (global_sync_ptr != 0) {
+            int arrived = atomic_inc(global_sync_ptr);
+            if (arrived == (total_threads - 1))
+                _intel_raw_flush(is_inval_before_read);
+        }
+        if (is_inval_before_read) barrier(CLK_GLOBAL_MEM_FENCE);
+    }
+}
+
+// ============================================================
+// TEMPLATE BLOCK
+// ============================================================
+
+/* %TEMPLATE_START% */
+
+// --- Type: {{TYPE}} (Storage: {{STORAGE}}) ---
+
+inline {{TYPE}} intel_load_{{SUFFIX}}(__global {{TYPE}}* base, size_t offset, AccessMode mode) {
+#if defined(ARCH_INTEL_ARL) || defined(ARCH_INTEL_MTL) || \
+    defined(ARCH_INTEL_LNL)
+    if (mode == ACCESS_BYPASS) {
+        __global {{STORAGE}}* ptr = (__global {{STORAGE}}*)(base + offset);
+        {{STORAGE}} raw_val = __builtin_IB_lsc_load_global_{{STORAGE}}(ptr, 0, LSC_LDCC_L1UC_L3UC);
+        return {{CAST_FROM_STORAGE}};
+    }
+#else
+    // The host capability gate never launches bypass/maintenance variants on
+    // legacy Intel GPUs. Keep the ordinary kernel compilable without LSC.
+    (void)mode;
+#endif
+    return base[offset];
+}
+
+inline void intel_store_{{SUFFIX}}(__global {{TYPE}}* base, size_t offset, {{TYPE}} value, AccessMode mode) {
+#if defined(ARCH_INTEL_ARL) || defined(ARCH_INTEL_MTL) || \
+    defined(ARCH_INTEL_LNL)
+    if (mode == ACCESS_BYPASS) {
+        __global {{STORAGE}}* ptr = (__global {{STORAGE}}*)(base + offset);
+        {{STORAGE}} raw_val = {{CAST_TO_STORAGE}};
+        __builtin_IB_lsc_store_global_{{STORAGE}}(ptr, 0, raw_val, LSC_STCC_L1UC_L3UC);
+    } else {
+        base[offset] = value;
+    }
+#else
+    (void)mode;
+    base[offset] = value;
+#endif
+}
+
+inline {{TYPE}} intel_read_{{SUFFIX}}(__global {{TYPE}}* base, size_t offset, AccessMode mode, Scope scope, volatile __global int* global_sync_ptr, long total_threads) {
+    if (mode == ACCESS_FLUSH) intel_flush_scope(scope, global_sync_ptr, total_threads, true);
+    return intel_load_{{SUFFIX}}(base, offset, mode);
+}
+
+inline void intel_write_{{SUFFIX}}(__global {{TYPE}}* base, size_t offset, {{TYPE}} value, AccessMode mode, Scope scope, volatile __global int* global_sync_ptr, long total_threads) {
+    intel_store_{{SUFFIX}}(base, offset, value, mode);
+    if (mode == ACCESS_FLUSH) intel_flush_scope(scope, global_sync_ptr, total_threads, false);
+}
+
+/* %TEMPLATE_END% */
+
+#endif  // INTEL_EXT_H
+
+#endif  // __UMSH_GPU_INTEL

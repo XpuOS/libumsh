@@ -1,0 +1,111 @@
+#pragma once
+
+#include <umsh/core/core.hpp>
+#include <umsh/core/backend_select.hpp>
+#include <umsh/types.hpp>
+#include <umsh/utils/error.hpp>
+
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <string>
+#include <memory>
+
+namespace umsh::scenarios {
+
+/**
+ * @class FileLoader
+ * @brief High-level wrapper for loading files into shared memory using various methods.
+ * 
+ * FileLoader provides a simplified interface for loading file data into pre-bound
+ * shared memory using different access patterns (Direct, Copy, Mmap).
+ * 
+ * Usage pattern:
+ * 1. User binds shared memory first using core->bind()
+ * 2. Pass file info and the bound memory to FileLoader
+ * 3. FileLoader handles the file I/O and data movement
+ */
+class FileLoader {
+public:
+    enum class LoadMethod {
+        Direct, // Direct read to USM (O_DIRECT if supported)
+        Copy,   // Read to CPU buffer, then copy to USM
+        Mmap    // Mmap file, then copy to USM
+    };
+
+    static std::string get_method_name(LoadMethod method) {
+        switch (method) {
+            case LoadMethod::Direct: return "Direct";
+            case LoadMethod::Copy: return "Copy";
+            case LoadMethod::Mmap: return "Mmap";
+            default: return "Unknown";
+        }
+    }
+
+    /**
+     * @brief File loading configuration
+     */
+    struct LoadConfig {
+        std::string file_path;      // Path to the file
+        size_t offset = 0;          // Offset in file to start reading (in bytes)
+        size_t size = 0;            // Amount to read (0 means read entire file)
+        LoadMethod method = LoadMethod::Direct;
+        bool flush_cache = true;    // Whether to flush system cache before loading
+    };
+
+    /**
+     * @brief Result of file loading operation
+     */
+    struct LoadResult {
+        bool success = false;
+        std::string error_msg;
+        size_t bytes_loaded = 0;    // Actual bytes loaded
+        double duration_ms = 0;     // Operation duration in milliseconds
+    };
+
+    /**
+     * @brief Constructor
+     * @param core Pointer to the Core instance (must remain valid during FileLoader lifetime)
+     */
+    explicit FileLoader(core::PlatformCore* core) : m_core(core) {
+        if (!core) {
+            throw std::invalid_argument("Core pointer cannot be null");
+        }
+    }
+
+    /**
+     * @brief Load file into pre-bound shared memory
+     * 
+     * @param config File loading configuration
+     * @param mem Pre-bound shared memory (must be bound with core->bind())
+     * @return LoadResult containing success status and operation details
+     */
+    LoadResult load(const LoadConfig& config, SharedMemory& mem);
+
+    /**
+     * @brief Verify loaded data by reading back and comparing
+     * 
+     * @param mem Shared memory to verify
+     * @param expected_size Expected size of data
+     * @return true if verification succeeds
+     */
+    bool verify_load(const SharedMemory& mem, size_t expected_size);
+
+private:
+    core::PlatformCore* m_core;
+
+    // Private helper methods
+    void flush_system_cache();
+    
+    LoadResult load_direct(const LoadConfig& config, SharedMemory& mem);
+    LoadResult load_copy(const LoadConfig& config, SharedMemory& mem);
+    LoadResult load_mmap(const LoadConfig& config, SharedMemory& mem);
+
+    /**
+     * @brief Get actual size to read from file
+     */
+    static size_t get_read_size(const LoadConfig& config, const std::string& file_path);
+};
+
+}  // namespace umsh::scenarios

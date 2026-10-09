@@ -1,0 +1,54 @@
+{
+    "version": 3,
+    "configurePresets": [
+        {
+            "name": "default",
+            "displayName": "Default Debug Build",
+            "description": "Native debug build with examples",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "GITHUB_MIRROR": "",
+                "UMSH_BUILD_EXAMPLES": "ON",
+                "UMSH_BUILD_KERNEL_MODULE": "OFF"
+            },
+            "generator": "Ninja"
+        },
+        {
+            "name": "release",
+            "displayName": "Release Build",
+            "description": "Native release build with examples",
+            "binaryDir": "${sourceDir}/build-release",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Release",
+                "GITHUB_MIRROR": "",
+                "UMSH_BUILD_EXAMPLES": "ON",
+                "UMSH_BUILD_KERNEL_MODULE": "OFF"
+            },
+            "generator": "Ninja"
+        },
+        {
+            "name": "default-no-mirror",
+            "displayName": "Default Config Without Mirror",
+            "description": "Default build configuration without GitHub mirror",
+            "binaryDir": "${sourceDir}/build",
+            "cacheVariables": {
+                "CMAKE_BUILD_TYPE": "Debug",
+                "GITHUB_MIRROR": "",
+                "UMSH_BUILD_EXAMPLES": "ON",
+                "UMSH_BUILD_KERNEL_MODULE": "OFF"
+            },
+            "generator": "Ninja"
+        }
+    ],
+    "buildPresets": [
+        {
+            "name": "default",
+            "configurePreset": "default"
+        },
+        {
+            "name": "release",
+            "configurePreset": "release"
+        }
+    ]
+}
