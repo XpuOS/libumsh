@@ -4,6 +4,18 @@ target_compile_features(umsh_compile_time_defaults PRIVATE cxx_std_23)
 
 add_test(NAME umsh_compile_time_defaults COMMAND umsh_compile_time_defaults)
 
+add_executable(umsh_transfer_resolution transfer_resolution.cpp)
+target_link_libraries(umsh_transfer_resolution PRIVATE umsh)
+target_compile_features(umsh_transfer_resolution PRIVATE cxx_std_23)
+
+add_test(NAME umsh_transfer_resolution COMMAND umsh_transfer_resolution)
+
+add_executable(umsh_doctor_format doctor.cpp)
+target_link_libraries(umsh_doctor_format PRIVATE umsh)
+target_compile_features(umsh_doctor_format PRIVATE cxx_std_23)
+
+add_test(NAME umsh_doctor_format COMMAND umsh_doctor_format)
+
 if(TARGET umsh_tools_common)
     add_executable(umsh_storage_report storage_report.cpp)
     target_link_libraries(umsh_storage_report PRIVATE umsh_tools_common)
