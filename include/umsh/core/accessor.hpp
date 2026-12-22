@@ -27,7 +27,9 @@ public:
     MemoryAccessor(SharedMemory& mem, CoreType& core,
                    access::AccessMethod method, access::FlushScope scope = access::FlushScope::None)
         : m_mem(mem), m_core(core), m_method(method), 
-          m_scope(scope), m_in_batch(false), m_active_flush(method == access::AccessMethod::Flush) {
+          m_scope(scope), m_in_batch(false),
+          m_active_flush(method == access::AccessMethod::Flush),
+          m_batch_mode(BatchMode::RW) {
         if (!mem.host_ptr) {
             throw std::runtime_error("SharedMemory host_ptr is null");
         }
@@ -38,13 +40,21 @@ public:
         m_count = mem.size / sizeof(T);
     }
 
+    /// Unchecked in release builds; use at() for an always-checked access.
     ElementProxy operator[](size_t index) {
 #ifndef NDEBUG
-        // Removed bounds check for release builds if desired, keeping for safety now
         if (index >= m_count) {
             throw std::out_of_range("MemoryAccessor index out of range");
         }
 #endif
+        return ElementProxy(*this, index);
+    }
+
+    /// Checked index access in all build modes.
+    ElementProxy at(size_t index) {
+        if (index >= m_count) {
+            throw std::out_of_range("MemoryAccessor index out of range");
+        }
         return ElementProxy(*this, index);
     }
 
@@ -83,11 +93,9 @@ public:
 
         __attribute__((always_inline))
         operator T() const {
-#ifndef NDEBUG
             if (m_accessor.m_in_batch && (m_accessor.m_batch_mode == BatchMode::WO)) {
                 throw std::runtime_error("Attempted to read in a write-only batch scope.");
             }
-#endif
 
             if (m_accessor.m_active_flush) {
                 m_accessor.get_core_ref().invalidate_for_read(m_elem_ptr, sizeof(T), m_accessor.m_scope);
@@ -99,11 +107,9 @@ public:
 
         __attribute__((always_inline))
         ElementProxy& operator=(const T& val) {
-#ifndef NDEBUG
             if (m_accessor.m_in_batch && (m_accessor.m_batch_mode == BatchMode::RO)) {
                 throw std::runtime_error("Attempted to write in a read-only batch scope.");
             }
-#endif
 
             *m_elem_ptr = val;
 
@@ -128,10 +134,16 @@ public:
         MemoryAccessor& m_accessor;
         bool m_active;
         BatchMode m_mode;
+        bool m_previous_in_batch;
+        bool m_previous_active_flush;
+        BatchMode m_previous_batch_mode;
 
     public:
         BatchGuard(MemoryAccessor& accessor, BatchMode mode)
-            : m_accessor(accessor), m_active(true), m_mode(mode) {
+            : m_accessor(accessor), m_active(true), m_mode(mode),
+              m_previous_in_batch(accessor.m_in_batch),
+              m_previous_active_flush(accessor.m_active_flush),
+              m_previous_batch_mode(accessor.m_batch_mode) {
             if ((m_mode != BatchMode::WO) && m_accessor.m_method == access::AccessMethod::Flush) {
                 m_accessor.get_core_ref().invalidate_for_read(m_accessor.m_data, m_accessor.m_mem.size, m_accessor.m_scope);
                 // UDLOG(INFO) << "Batch invalidate completed for size " << m_accessor.m_mem.size;
@@ -142,19 +154,25 @@ public:
         }
 
         ~BatchGuard() {
-            if (m_active && (m_mode != BatchMode::RO) && m_accessor.m_method == access::AccessMethod::Flush) {
+            if (!m_active) return;
+            if ((m_mode != BatchMode::RO) && m_accessor.m_method == access::AccessMethod::Flush) {
                 m_accessor.get_core_ref().flush_for_write(m_accessor.m_data, m_accessor.m_mem.size, m_accessor.m_scope);
                 // UDLOG(INFO) << "Batch flush completed for size " << m_accessor.m_mem.size;
             }
-            m_accessor.m_in_batch = false;
-            m_accessor.m_active_flush = (m_accessor.m_method == access::AccessMethod::Flush);
+            m_accessor.m_in_batch = m_previous_in_batch;
+            m_accessor.m_active_flush = m_previous_active_flush;
+            m_accessor.m_batch_mode = m_previous_batch_mode;
         }
 
         BatchGuard(const BatchGuard&) = delete;
         BatchGuard& operator=(const BatchGuard&) = delete;
 
         BatchGuard(BatchGuard&& other) noexcept
-            : m_accessor(other.m_accessor), m_active(other.m_active), m_mode(other.m_mode) {
+            : m_accessor(other.m_accessor), m_active(other.m_active),
+              m_mode(other.m_mode),
+              m_previous_in_batch(other.m_previous_in_batch),
+              m_previous_active_flush(other.m_previous_active_flush),
+              m_previous_batch_mode(other.m_previous_batch_mode) {
             other.m_active = false;
         }
     };
