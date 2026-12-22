@@ -33,6 +33,8 @@ The library serves two kinds of communication:
 
 - **Explicit memory binding:** request page size, CPU/GPU cache policy, and
   coherency, and inspect the effective attributes and backing verification.
+- **Scoped bindings:** `BoundMemory` provides move-only RAII ownership for a
+  binding created through `bind_owned`, with explicit `close()` and `release()`.
 - **Data-access policies:** describe reads and writes in terms of cache
   invalidation, flushing, and bypass, with backend-specific implementations.
 - **Control operations:** use `acquire/release` for ownership, `lock/unlock`
@@ -222,6 +224,7 @@ helpers retain their backend's scope and ordering requirements.
 - [NVIDIA](docs/nvidia.md): ARM64 CUDA setup, correctness checks, and optional driver extensions.
 - [Implementation status](docs/implementation-status.md): binding configurations, read/write policies, default plans, and control-operation availability.
 - [Control plane](docs/control-plane.md): API contracts, backend support, and synchronization examples.
+- [Bound memory](docs/bound-memory.md): RAII ownership, cleanup error handling, and lifetime rules for `BoundMemory`.
 - [Benchmarks](docs/benchmarks.md): performance tools, page-system prerequisites, and result interpretation.
 - [Platform extension](docs/platform-extension.md): adding a backend or device profile and validating its capabilities.
 

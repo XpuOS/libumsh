@@ -3,6 +3,7 @@
 #include <umsh/core/base.hpp>
 #include <umsh/core/backend_select.hpp>
 #include <umsh/core/accessor.hpp>
+#include <umsh/core/bound_memory.hpp>
 
 namespace umsh::core {
 
