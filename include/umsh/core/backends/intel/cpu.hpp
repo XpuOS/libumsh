@@ -363,7 +363,18 @@ public:
         }
 
         UDLOG(INFO) << "IntelCore::impl_initialize called for device=" << device;
-        m_ocl_context = std::make_unique<ocl::Context>(device);
+        try {
+            m_ocl_context = std::make_unique<ocl::Context>(device);
+        } catch (const std::system_error& error) {
+            ULOG(ERROR) << "Intel OpenCL initialization failed: "
+                        << error.what();
+            return std::unexpected(error.code());
+        } catch (const std::exception& error) {
+            ULOG(ERROR) << "Intel OpenCL initialization failed: "
+                        << error.what();
+            return std::unexpected(
+                std::make_error_code(std::errc::io_error));
+        }
 
         m_is_initialized = true;
         return {};

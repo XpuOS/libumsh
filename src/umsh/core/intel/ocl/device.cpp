@@ -3,6 +3,8 @@
 #include "umsh/core/backends/intel/ocl/device.hpp"
 
 #include <CL/opencl.hpp>
+#include <string>
+#include <system_error>
 #include <vector>
 
 #include <umsh/log/log.hpp>
@@ -16,7 +18,9 @@ Device::Device(cl_uint platform_id, cl_uint device_id)
     std::vector<cl::Platform> platforms;
     cl::Platform::get(&platforms);
     if (platform_id >= platforms.size()) {
-        ULOG(FATAL) << "Invalid platform ID: " << platform_id;
+        throw std::system_error(
+            std::make_error_code(std::errc::no_such_device),
+            "Invalid OpenCL platform ID: " + std::to_string(platform_id));
     }
     m_platform = platforms[platform_id];
 
@@ -25,7 +29,9 @@ Device::Device(cl_uint platform_id, cl_uint device_id)
     std::vector<cl::Device> devices;
     m_platform.getDevices(CL_DEVICE_TYPE_ALL, &devices);
     if (device_id >= devices.size()) {
-        ULOG(FATAL) << "Invalid device ID: " << device_id;
+        throw std::system_error(
+            std::make_error_code(std::errc::no_such_device),
+            "Invalid OpenCL device ID: " + std::to_string(device_id));
     }
     
     // Assign the device to the base class cl::Device
@@ -111,8 +117,9 @@ Device Device::find_gpu_device(size_t index) {
         }
     }
 
-    ULOG(FATAL) << "No GPU device found at index: " << index;
-    return Device(0, 0); // This line will never be reached, but is needed to avoid compiler warnings
+    throw std::system_error(
+        std::make_error_code(std::errc::no_such_device),
+        "No GPU device found at index: " + std::to_string(index));
 }
 
 Device Device::find_first_um_gpu_device() {
@@ -137,8 +144,9 @@ Device Device::find_first_um_gpu_device() {
         }
     }
 
-    ULOG(FATAL) << "No integrated GPU device found";
-    return Device(0, 0); // This line will never be reached, but is needed to avoid compiler warnings
+    throw std::system_error(
+        std::make_error_code(std::errc::no_such_device),
+        "No integrated GPU device found");
 }
 
 } // namespace umsh::backends::intel::ocl

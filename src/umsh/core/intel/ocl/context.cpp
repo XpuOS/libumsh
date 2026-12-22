@@ -5,6 +5,9 @@
 #include <CL/opencl.hpp>
 #include <CL/cl_platform.h>
 
+#include <string>
+#include <system_error>
+
 #include <umsh/log/log.hpp>
 
 #include <umsh/core/backends/intel/ocl/device.hpp>
@@ -20,7 +23,9 @@ Context::Context(Device device)
         UDLOG(INFO) << "Intel Unified Shared Memory is supported";
         init_intel_api();
     } else {
-        ULOG(FATAL) << "Intel Unified Shared Memory is not supported on this device";
+        throw std::system_error(
+            std::make_error_code(std::errc::operation_not_supported),
+            "Intel Unified Shared Memory is not supported on this device");
     }
     UDLOG(INFO) << "Context created for device: " << m_device.get_device_name();
 }
@@ -46,11 +51,25 @@ void Context::init_intel_api() {
     m_clEnqueueMemcpyINTEL = (clEnqueueMemcpyINTEL_fn)clGetExtensionFunctionAddressForPlatform(platform, "clEnqueueMemcpyINTEL");
     m_clGetMemAllocInfoINTEL = (clGetMemAllocInfoINTEL_fn)clGetExtensionFunctionAddressForPlatform(platform, "clGetMemAllocInfoINTEL");
 
-    if (
-        !m_clHostMemAllocINTEL || !m_clDeviceMemAllocINTEL || !m_clSharedMemAllocINTEL || !m_clMemFreeINTEL || 
-        !m_clEnqueueMemFillINTEL || !m_clSetKernelArgMemPointerINTEL || !m_clEnqueueMemcpyINTEL || !m_clGetMemAllocInfoINTEL
-    ) {
-        UDLOG(FATAL) << "Failed to get Intel API function pointers";
+    std::string missing;
+    const auto require = [&missing](const auto& function, const char* name) {
+        if (function) return;
+        if (!missing.empty()) missing += ", ";
+        missing += name;
+    };
+    require(m_clHostMemAllocINTEL, "clHostMemAllocINTEL");
+    require(m_clDeviceMemAllocINTEL, "clDeviceMemAllocINTEL");
+    require(m_clSharedMemAllocINTEL, "clSharedMemAllocINTEL");
+    require(m_clMemFreeINTEL, "clMemFreeINTEL");
+    require(m_clMemBlockingFreeINTEL, "clMemBlockingFreeINTEL");
+    require(m_clEnqueueMemFillINTEL, "clEnqueueMemFillINTEL");
+    require(m_clSetKernelArgMemPointerINTEL, "clSetKernelArgMemPointerINTEL");
+    require(m_clEnqueueMemcpyINTEL, "clEnqueueMemcpyINTEL");
+    require(m_clGetMemAllocInfoINTEL, "clGetMemAllocInfoINTEL");
+    if (!missing.empty()) {
+        throw std::system_error(
+            std::make_error_code(std::errc::operation_not_supported),
+            "Missing required Intel USM entry points: " + missing);
     }
     UDLOG(INFO) << "Intel API initialized successfully";
 }

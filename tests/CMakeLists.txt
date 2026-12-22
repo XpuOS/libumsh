@@ -4,6 +4,14 @@ target_compile_features(umsh_compile_time_defaults PRIVATE cxx_std_23)
 
 add_test(NAME umsh_compile_time_defaults COMMAND umsh_compile_time_defaults)
 
+if(UMSH_BACKEND STREQUAL "Intel")
+    add_executable(umsh_intel_initialize_errors intel_initialize_errors.cpp)
+    target_link_libraries(umsh_intel_initialize_errors PRIVATE umsh)
+    target_compile_features(umsh_intel_initialize_errors PRIVATE cxx_std_23)
+
+    add_test(NAME umsh_intel_initialize_errors COMMAND umsh_intel_initialize_errors)
+endif()
+
 if(TARGET umsh_tools_common)
     add_executable(umsh_storage_report storage_report.cpp)
     target_link_libraries(umsh_storage_report PRIVATE umsh_tools_common)
