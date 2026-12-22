@@ -39,6 +39,8 @@ The library serves two kinds of communication:
   for mutual exclusion, and `wait/set` for signaling on supported platforms.
 - **Capability-aware selection:** query available implementations and use
   platform defaults with strict checks for unsupported combinations.
+- **Diagnostics:** resolve both endpoints of a transfer or run `umsh doctor`
+  to report the binding, runtime coherency, and endpoint capability matrix.
 - **Tools and extensibility:** use correctness tests and standalone benchmarks
   to validate a configuration, or add a backend or device profile.
 
@@ -222,6 +224,7 @@ helpers retain their backend's scope and ordering requirements.
 - [NVIDIA](docs/nvidia.md): ARM64 CUDA setup, correctness checks, and optional driver extensions.
 - [Implementation status](docs/implementation-status.md): binding configurations, read/write policies, default plans, and control-operation availability.
 - [Control plane](docs/control-plane.md): API contracts, backend support, and synchronization examples.
+- [Diagnostics](docs/diagnostics.md): transfer endpoint resolution, `umsh doctor`, JSON report fields, and interpretation limits.
 - [Benchmarks](docs/benchmarks.md): performance tools, page-system prerequisites, and result interpretation.
 - [Platform extension](docs/platform-extension.md): adding a backend or device profile and validating its capabilities.
 
