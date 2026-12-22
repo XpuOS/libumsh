@@ -4,6 +4,12 @@ target_compile_features(umsh_compile_time_defaults PRIVATE cxx_std_23)
 
 add_test(NAME umsh_compile_time_defaults COMMAND umsh_compile_time_defaults)
 
+add_executable(umsh_memory_accessor memory_accessor.cpp)
+target_link_libraries(umsh_memory_accessor PRIVATE umsh)
+target_compile_features(umsh_memory_accessor PRIVATE cxx_std_23)
+
+add_test(NAME umsh_memory_accessor COMMAND umsh_memory_accessor)
+
 if(TARGET umsh_tools_common)
     add_executable(umsh_storage_report storage_report.cpp)
     target_link_libraries(umsh_storage_report PRIVATE umsh_tools_common)
