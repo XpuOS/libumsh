@@ -59,6 +59,14 @@ private:
     static constexpr size_t KB = 1024;
     static constexpr size_t MB = 1024 * 1024;
 
+    static void clear_handle(SharedMemory& mem) noexcept {
+        mem.host_ptr = nullptr;
+        mem.device_ptr = nullptr;
+        mem.size = 0;
+        mem.aligned_size = 0;
+        mem.context = nullptr;
+    }
+
     size_t get_aligned_size(size_t size, binding::PageSize page_size) {
         // CUDA often requires some alignment, keeping it safe with 2MB or 4KB
         switch (page_size) {
@@ -180,6 +188,7 @@ private:
                     ULOG(ERROR) << "UCMemoryManager free failed: " << res.error().message();
                     return std::unexpected(res.error());
                 }
+                mem.host_ptr = nullptr;
                 return {};
             } else {
                  ULOG(WARNING) << "Attempted to free UC memory but UCMemoryManager is unavailable";
@@ -193,6 +202,7 @@ private:
                 ULOG(ERROR) << "munmap failed: " << strerror(ec.value());
                 return std::unexpected(ec);
             }
+            mem.host_ptr = nullptr;
         }
         return {};
     }
@@ -725,11 +735,7 @@ public:
                 if (!result) return result;
                 m_external_bindings.erase(binding_it);
             }
-            mem.host_ptr = nullptr;
-            mem.device_ptr = nullptr;
-            mem.size = 0;
-            mem.aligned_size = 0;
-            mem.context = nullptr;
+            clear_handle(mem);
             return {};
         }
 
@@ -742,7 +748,8 @@ public:
         if (!res) {
              ULOG(ERROR) << "CPU memory deallocation failed: " << res.error().message();
              return std::unexpected(res.error());
-        }
+         }
+        clear_handle(mem);
         return {};
     }
 
