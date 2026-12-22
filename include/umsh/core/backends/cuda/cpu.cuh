@@ -9,6 +9,8 @@
 #include <memory>
 #include <cstring>
 #include <expected>
+#include <optional>
+#include <stdexcept>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -21,6 +23,7 @@
 #include <umsh/types.hpp>
 #include <umsh/core/base.hpp>
 #include <umsh/log/log.hpp>
+#include <umsh/utils/alignment.hpp>
 #include <umsh/utils/error.hpp>
 #include <umsh/utils/cuda_external_override.hpp>
 #include <umsh/utils/uc_mem.hpp>
@@ -59,28 +62,29 @@ private:
     static constexpr size_t KB = 1024;
     static constexpr size_t MB = 1024 * 1024;
 
-    size_t get_aligned_size(size_t size, binding::PageSize page_size) {
+    std::optional<size_t> get_aligned_size(size_t size,
+                                           binding::PageSize page_size) {
         // CUDA often requires some alignment, keeping it safe with 2MB or 4KB
         switch (page_size) {
             case binding::PageSize::Default: {
                 constexpr auto alignment = 4 * KB;
-                return (size + alignment - 1) & ~(alignment - 1);
+                return utils::checked_align_up(size, alignment);
             }
             case binding::PageSize::HugePage: {
                 constexpr auto alignment = 2 * MB;
-                return (size + alignment - 1) & ~(alignment - 1);
+                return utils::checked_align_up(size, alignment);
             }
             case binding::PageSize::THP: {
                 if (size >= 1 * MB) {
                     constexpr auto alignment = 2 * MB;
-                    return (size + alignment - 1) & ~(alignment - 1);
+                    return utils::checked_align_up(size, alignment);
                 } else {
                     constexpr auto alignment = 4 * KB;
-                    return (size + alignment - 1) & ~(alignment - 1);
+                    return utils::checked_align_up(size, alignment);
                 }
             }
         }
-        return size;
+        return std::nullopt;
     }
 
     Result<void*> cpu_allocate_uc(size_t size) {
@@ -665,11 +669,17 @@ public:
 
         UDLOG(INFO) << "CudaCore::impl_bind called with size=" << size;
 
+        const auto aligned_size = get_aligned_size(size, options.page_size);
+        if (!aligned_size) {
+            ULOG(ERROR) << "Requested CUDA binding size overflows alignment";
+            return std::unexpected(make_error_code(Error::InvalidConfiguration));
+        }
+
         auto effective_options = options;
         effective_options.coherency = *runtime_coherency_result;
         SharedMemory mem {
             .size = size,
-            .aligned_size = get_aligned_size(size, options.page_size),
+            .aligned_size = *aligned_size,
             .binding = {
                 .requested = options,
                 .effective = effective_options,
@@ -764,7 +774,12 @@ public:
         return gpu_unregister(mem);
     }
     size_t get_aligned_size_external(size_t size, binding::PageSize page_size) {
-        return get_aligned_size(size, page_size);
+        const auto aligned_size = get_aligned_size(size, page_size);
+        if (!aligned_size) {
+            throw std::overflow_error(
+                "requested size cannot be aligned without overflow");
+        }
+        return *aligned_size;
     }
     Result<SharedMemory> bind_external(
         size_t size, const binding::BindOptions& options) {

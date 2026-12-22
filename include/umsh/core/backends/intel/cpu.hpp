@@ -8,6 +8,8 @@
 #include <memory>
 #include <cstring>
 #include <expected>
+#include <optional>
+#include <stdexcept>
 #include <sys/types.h>
 #include <immintrin.h> 
 #include <sys/mman.h>
@@ -18,6 +20,7 @@
 #include <umsh/core/backends/intel/ocl/error.hpp>
 
 #include <umsh/log/log.hpp>
+#include <umsh/utils/alignment.hpp>
 #include <umsh/utils/intel.hpp>
 #include <umsh/utils/error.hpp>
 #include <umsh/utils/uc_mem.hpp>
@@ -53,27 +56,28 @@ private:
     bool m_is_initialized = false;
     std::error_code m_wbinvd_error;
 
-    size_t get_aligned_size(size_t size, binding::PageSize page_size) {
+    std::optional<size_t> get_aligned_size(size_t size,
+                                           binding::PageSize page_size) {
         switch (page_size) {
             case binding::PageSize::Default: {
                 constexpr auto alignment = 4 * KB;
-                return (size + alignment - 1) & ~(alignment - 1);
+                return utils::checked_align_up(size, alignment);
             }
             case binding::PageSize::HugePage: {
                 constexpr auto alignment = 2 * MB;
-                return (size + alignment - 1) & ~(alignment - 1);
+                return utils::checked_align_up(size, alignment);
             }
             case binding::PageSize::THP: {
                 if (size >= 1 * MB) {
                     constexpr auto alignment = 2 * MB;
-                    return (size + alignment - 1) & ~(alignment - 1);
+                    return utils::checked_align_up(size, alignment);
                 } else {
                     constexpr auto alignment = 4 * KB;
-                    return (size + alignment - 1) & ~(alignment - 1);
+                    return utils::checked_align_up(size, alignment);
                 }
             }
         }
-        return size; // Fallback, should not reach here
+        return std::nullopt;
     }
 
     Result<void*> cpu_allocate_uc(size_t size) {
@@ -595,11 +599,17 @@ public:
 
         UDLOG(INFO) << "IntelCore::impl_bind called with size=" << size;
 
+        const auto aligned_size = get_aligned_size(size, options.page_size);
+        if (!aligned_size) {
+            ULOG(ERROR) << "Requested Intel binding size overflows alignment";
+            return std::unexpected(make_error_code(Error::InvalidConfiguration));
+        }
+
         auto effective_options = options;
         effective_options.coherency = binding::Coherency::OneWayCC;
         SharedMemory mem {
             .size = size,
-            .aligned_size = get_aligned_size(size, options.page_size),
+            .aligned_size = *aligned_size,
             .binding = {
                 .requested = options,
                 .effective = effective_options,
@@ -739,7 +749,12 @@ public:
     }
 
     size_t get_aligned_size_external(size_t size, binding::PageSize page_size) {
-        return get_aligned_size(size, page_size);
+        const auto aligned_size = get_aligned_size(size, page_size);
+        if (!aligned_size) {
+            throw std::overflow_error(
+                "requested size cannot be aligned without overflow");
+        }
+        return *aligned_size;
     }
 };
 
