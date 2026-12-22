@@ -201,6 +201,72 @@ void test_request_past_eof_clamps(FileLoader& loader, const fs::path& root,
            "a request past EOF reports only bytes available to EOF");
     expect(matches_pattern(buffer, 4096, 4096),
            "a request past EOF copies the expected tail bytes");
+    expect(loader.verify_load(memory,
+                              config_for(path, FileLoader::LoadMethod::Copy,
+                                         4096, 12000)),
+           "verify_load compares the clamped range against the source");
+}
+
+void test_verify_load_compares_bytes(FileLoader& loader, const fs::path& root,
+                                      AlignedBuffer& buffer) {
+    const auto path = root / "verify.bin";
+    write_pattern(path, 8192);
+    SharedMemory memory = buffer.shared_memory();
+    buffer.reset();
+    auto config =
+        config_for(path, FileLoader::LoadMethod::Copy, 4096, 2048);
+
+    const auto loaded = loader.load(config, memory);
+    expect(loaded.success, "load succeeds before verify_load checks");
+    expect(loader.verify_load(memory, config),
+           "verify_load accepts a buffer matching the selected file range");
+
+    buffer.bytes()[0] ^= 0xff;
+    expect(!loader.verify_load(memory, config),
+           "verify_load detects a mismatch in the first loaded byte");
+    buffer.bytes()[0] ^= 0xff;
+    buffer.bytes()[2047] ^= 0xff;
+    expect(!loader.verify_load(memory, config),
+           "verify_load detects a mismatch in the last loaded byte");
+    buffer.bytes()[2047] ^= 0xff;
+    expect(loader.verify_load(memory, config),
+           "verify_load succeeds again after restoring the bytes");
+
+    auto wrong_offset = config;
+    wrong_offset.offset = 4095;
+    expect(!loader.verify_load(memory, wrong_offset),
+           "verify_load rejects a different source range");
+    auto invalid_range = config;
+    invalid_range.offset = 9000;
+    expect(!loader.verify_load(memory, invalid_range),
+           "verify_load rejects an invalid source range");
+    auto too_small = memory;
+    too_small.size = 1024;
+    expect(!loader.verify_load(too_small, config),
+           "verify_load rejects a buffer smaller than the source range");
+
+    buffer.reset();
+    auto whole_config =
+        config_for(path, FileLoader::LoadMethod::Copy, 0, 4096);
+    expect(loader.load(whole_config, memory).success,
+           "whole-range load succeeds before verifying only that range");
+    buffer.bytes()[4096] ^= 0xff;
+    expect(loader.verify_load(memory, whole_config),
+           "verify_load ignores bytes outside the selected range");
+
+    buffer.reset();
+    auto missing = config;
+    missing.file_path = (root / "missing-verify-source.bin").string();
+    expect(!loader.verify_load(memory, missing),
+           "verify_load returns false when the source cannot be opened");
+
+    expect(loader.has_capacity(memory, kBufferSize),
+           "has_capacity accepts exact capacity");
+    expect(!loader.has_capacity(memory, kBufferSize + 1),
+           "has_capacity rejects insufficient capacity");
+    SharedMemory null_memory{};
+    expect(!loader.has_capacity(null_memory, 0),
+           "has_capacity rejects a null mapping");
 }
 
 void test_short_read_is_rejected(FileLoader& loader, AlignedBuffer& buffer) {
@@ -256,6 +322,7 @@ int main() {
     test_mmap_unaligned_offset(loader, root, buffer);
     test_empty_file_methods(loader, root, buffer);
     test_request_past_eof_clamps(loader, root, buffer);
+    test_verify_load_compares_bytes(loader, root, buffer);
     test_short_read_is_rejected(loader, buffer);
 
     fs::remove_all(root, cleanup_error);
@@ -264,6 +331,6 @@ int main() {
         std::cerr << failures << " expectation(s) failed\n";
         return 1;
     }
-    std::cout << "PASS: file_loader boundaries and error reporting\n";
+    std::cout << "PASS: file_loader boundaries, error reporting, and verification\n";
     return 0;
 }

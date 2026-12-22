@@ -2,6 +2,7 @@
 #include <umsh/log/log.hpp>
 
 #include <algorithm>
+#include <array>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -403,8 +404,42 @@ FileLoader::LoadResult FileLoader::load_mmap(const LoadConfig& config, SharedMem
     return result;
 }
 
-bool FileLoader::verify_load(const SharedMemory& mem, size_t expected_size) {
+bool FileLoader::has_capacity(
+    const SharedMemory& mem, size_t expected_size) const noexcept {
     return mem.host_ptr != nullptr && mem.size >= expected_size;
+}
+
+bool FileLoader::verify_load(
+    const SharedMemory& mem, const LoadConfig& config) const {
+    if (mem.host_ptr == nullptr) return false;
+    const int fd = open_readonly(config.file_path);
+    if (fd < 0) return false;
+    ScopedFd file(fd);
+
+    const auto resolved_size = resolve_read_size(file.get(), config);
+    if (!resolved_size || *resolved_size > mem.size) return false;
+    const size_t expected_size = *resolved_size;
+    if (expected_size == 0) return true;
+    if (!seek_to_offset(file.get(), config.offset)) return false;
+
+    const auto* const expected = static_cast<const char*>(mem.host_ptr);
+    std::array<char, 16 * 1024> actual;
+    size_t compared = 0;
+    while (compared < expected_size) {
+        const size_t chunk =
+            std::min(expected_size - compared, actual.size());
+        const auto read = read_fully(file.get(), actual.data(), chunk);
+        if (!read.error.empty() || read.bytes != chunk) return false;
+        if (std::memcmp(actual.data(), expected + compared, chunk) != 0) {
+            return false;
+        }
+        compared += chunk;
+    }
+    return true;
+}
+
+bool FileLoader::verify_load(const SharedMemory& mem, size_t expected_size) {
+    return has_capacity(mem, expected_size);
 }
 
 }  // namespace umsh::scenarios

@@ -87,13 +87,31 @@ public:
     LoadResult load(const LoadConfig& config, SharedMemory& mem);
 
     /**
-     * @brief Verify loaded data by reading back and comparing
-     * 
-     * @param mem Shared memory to verify
-     * @param expected_size Expected size of data
-     * @return true if verification succeeds
+     * @brief Check whether memory has space for expected_size bytes
+     * @param mem Memory to inspect
+     * @param expected_size Required capacity in bytes
      */
-    bool verify_load(const SharedMemory& mem, size_t expected_size);
+    [[nodiscard]] bool has_capacity(
+        const SharedMemory& mem, size_t expected_size) const noexcept;
+
+    /**
+     * @brief Verify memory against the file range selected by config
+     *
+     * Re-reads the source file and compares bytes without modifying memory.
+     * Returns false for an invalid range, an I/O failure, insufficient
+     * capacity, or any byte mismatch. config.method and config.flush_cache
+     * are ignored.
+     */
+    [[nodiscard]] bool verify_load(
+        const SharedMemory& mem, const LoadConfig& config) const;
+
+    /**
+     * @deprecated Only checked capacity and never compared bytes. Use
+     * has_capacity() for that check or verify_load(mem, config) for content
+     * verification.
+     */
+    [[deprecated("verify_load(size_t) only checked capacity; use has_capacity() or verify_load(mem, config)")]]
+    [[nodiscard]] bool verify_load(const SharedMemory& mem, size_t expected_size);
 
 private:
     core::PlatformCore* m_core;
