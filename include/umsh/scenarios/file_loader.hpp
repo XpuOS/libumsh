@@ -48,8 +48,8 @@ public:
      */
     struct LoadConfig {
         std::string file_path;      // Path to the file
-        size_t offset = 0;          // Offset in file to start reading (in bytes)
-        size_t size = 0;            // Amount to read (0 means read entire file)
+        size_t offset = 0;          // Byte offset in the file to start reading
+        size_t size = 0;            // Bytes to read; 0 reads from offset to EOF
         LoadMethod method = LoadMethod::Direct;
         bool flush_cache = true;    // Whether to flush system cache before loading
     };
@@ -58,9 +58,12 @@ public:
      * @brief Result of file loading operation
      */
     struct LoadResult {
+        // True only when the complete effective range was loaded.
         bool success = false;
         std::string error_msg;
-        size_t bytes_loaded = 0;    // Actual bytes loaded
+        // Actual bytes transferred; may be nonzero when an I/O error or a
+        // short read makes the load fail.
+        size_t bytes_loaded = 0;
         double duration_ms = 0;     // Operation duration in milliseconds
     };
 
@@ -101,11 +104,6 @@ private:
     LoadResult load_direct(const LoadConfig& config, SharedMemory& mem);
     LoadResult load_copy(const LoadConfig& config, SharedMemory& mem);
     LoadResult load_mmap(const LoadConfig& config, SharedMemory& mem);
-
-    /**
-     * @brief Get actual size to read from file
-     */
-    static size_t get_read_size(const LoadConfig& config, const std::string& file_path);
 };
 
 }  // namespace umsh::scenarios
